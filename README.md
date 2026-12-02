@@ -27,7 +27,7 @@ Show data provided by [TVmaze](https://www.tvmaze.com), licensed under CC BY-SA.
 
 Sign-in uses a free [Supabase](https://supabase.com) project. To turn it on:
 
-1. In Supabase, open **SQL Editor**, paste in `supabase/schema.sql` and tap **Run**.
+1. In Supabase, open **SQL Editor**, paste in `supabase/schema.sql` and tap **Run**. Do the same with `supabase/keep-awake.sql` (the daily health check uses it to keep the free project from pausing).
 2. Under **Authentication → Sign In / Providers → Email**, turn off **Confirm email** (the free email sender only reaches your own team).
 3. Put the Project URL and publishable key in `config.js`.
 

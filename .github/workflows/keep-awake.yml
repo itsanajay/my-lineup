@@ -1,9 +1,10 @@
 # Daily health check for Local Listings.
 #
 # 1. Opens the live app to make sure it loads.
-# 2. Runs a tiny real query against the Supabase database. Free Supabase
-#    projects pause after 7 days with no activity; this daily query counts as
-#    activity, so the project stays awake.
+# 2. Writes a heartbeat to the Supabase database (supabase/keep-awake.sql).
+#    Free Supabase projects pause after 7 days with no activity. A plain read
+#    that returned no rows was NOT enough (the project paused on 2026-12-02
+#    despite daily reads), so this now does a real write, and checks it landed.
 # 3. If anything is down, the run fails and an issue is opened and assigned to
 #    the repo owner, so GitHub emails them. The issue closes itself on the next
 #    good run.
@@ -14,7 +15,9 @@ name: Daily health check
 
 on:
   schedule:
-    - cron: '17 14 * * *' # every day around 14:17 UTC
+    # Twice a day: GitHub sometimes skips scheduled runs (it skipped 2026-12-01).
+    - cron: '17 14 * * *'
+    - cron: '47 2 * * *'
   workflow_dispatch: # lets you run it by hand from the Actions tab
   pull_request:
     paths:
@@ -62,20 +65,25 @@ jobs:
           done
           echo "::error::The app at $APP_URL is not loading (last status $code)"; exit 1
 
-      - name: Query the database (keeps Supabase awake)
+      - name: Write a heartbeat to the database (keeps Supabase awake)
         id: db
         if: always()
         run: |
           for i in 1 2 3; do
-            code=$(curl -sS -o db.json -w '%{http_code}' --max-time 30 \
-              "$SB_URL/rest/v1/lineups?select=updated_at&limit=1" \
-              -H "apikey: $SB_KEY" -H "Authorization: Bearer $SB_KEY" || echo 000)
-            if [ "$code" = 200 ]; then
-              echo "Database answered ($code)"; exit 0
+            code=$(curl -sS -o db.json -w '%{http_code}' --max-time 30 -X POST \
+              "$SB_URL/rest/v1/rpc/keep_awake" \
+              -H "apikey: $SB_KEY" -H "Authorization: Bearer $SB_KEY" \
+              -H 'Content-Type: application/json' -d '{}' || true)
+            body=$(head -c 300 db.json 2>/dev/null)
+            if [ "$code" = 200 ] && echo "$body" | grep -qE '^"?[0-9]{4}-'; then
+              echo "Database heartbeat written at $body"; exit 0
             fi
-            echo "Attempt $i: database returned $code: $(head -c 300 db.json 2>/dev/null)"; sleep 20
+            if [ "$code" = 404 ] || echo "$body" | grep -q PGRST202; then
+              echo "::error::The keep-awake function is missing in Supabase. Run supabase/keep-awake.sql in the Supabase SQL Editor."; exit 1
+            fi
+            echo "Attempt $i: database returned ${code:-no answer}: $body"; sleep 20
           done
-          echo "::error::The Supabase database did not answer (last status $code). If it says paused, restore it at https://supabase.com/dashboard"; exit 1
+          echo "::error::The Supabase database did not answer (last status ${code:-none}). If it says paused, restore it at https://supabase.com/dashboard/project/axvnbcpqluwsuaqxbpfy"; exit 1
 
       - name: Keep this schedule from being switched off
         # GitHub turns off scheduled runs after 60 days with no commits.
@@ -99,7 +107,7 @@ jobs:
           - App ($APP_URL): $APP_RESULT
           - Database (Supabase): $DB_RESULT
 
-          If the database is paused, open https://supabase.com/dashboard and tap Restore project.
+          If the database is paused, open https://supabase.com/dashboard/project/axvnbcpqluwsuaqxbpfy and tap Restore project.
 
           Details: $run_url
 
