@@ -74,7 +74,7 @@ jobs:
               "$SB_URL/rest/v1/rpc/keep_awake" \
               -H "apikey: $SB_KEY" -H "Authorization: Bearer $SB_KEY" \
               -H 'Content-Type: application/json' -d '{}' || true)
-            body=$(head -c 300 db.json 2>/dev/null)
+            body=$(head -c 300 db.json 2>/dev/null || true)
             if [ "$code" = 200 ] && echo "$body" | grep -qE '^"?[0-9]{4}-'; then
               echo "Database heartbeat written at $body"; exit 0
             fi
